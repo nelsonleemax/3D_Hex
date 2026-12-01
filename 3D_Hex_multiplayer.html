@@ -214,6 +214,7 @@ function applyServerState(s) {
   actual_levels      = s.actual_levels;
   redturns           = s.redturns;
   saved_first_player = s.saved_first_player;
+  if (s.red_wins !== undefined) { red_wins = s.red_wins; green_wins = s.green_wins; }   // the server keeps the score
   player             = s.player;
   red_moves          = s.red_moves;
   red_moves_incremented = s.red_moves_incremented;
@@ -740,7 +741,7 @@ function initSocket() {
     pending_confirmation = false;
     if (my_seat === null) { notifyInfo('A player has left the game.'); return; }
     if (d && d.reconnecting) {
-      notifyInfo('Your opponent\'s connection dropped. Their seat is held for 10 minutes while they reconnect.');
+      notifyInfo('Your opponent\'s connection dropped. Their seat is held for 2 hours while they reconnect.');
       return;
     }
     notifyInfo(room_code

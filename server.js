@@ -123,6 +123,8 @@ function makeDefaultState() {
     actual_levels      : DEFAULT_LEVELS,
     redturns           : DEFAULT_REDTURNS,
     saved_first_player : 1,
+    red_wins           : 0,      // running score for this room; survives restarts and reloads
+    green_wins         : 0,
 
     // in-progress state
     player             : 1,
@@ -154,7 +156,7 @@ function makeDefaultState() {
 const rooms      = new Map();   // code -> room
 const socketRoom = new Map();   // socket.id -> room code
 let   waitingStranger = null;   // socket.id of the one player waiting for a stranger
-const GRACE_MS    = 10 * 60 * 1000;   // how long a dropped player's seat is held for them
+const GRACE_MS    = 120 * 60 * 1000;   // how long a dropped player's seat is held for them
 const graceTimers = new Map();   // old socket.id -> { timer, token, code }
 
 function makeRoom(isPrivate) {
@@ -449,6 +451,7 @@ io.on('connection', (socket) => {
     if (winning_player !== 1 && winning_player !== 2) return;
     if (state.winning_player > 0) return;  // already declared
     state.winning_player = winning_player;
+    if (winning_player === GREEN_WON) state.green_wins += 1; else state.red_wins += 1;
     appendGameResult(state, winning_player);
     io.to(room.code).emit('win_declared', { winning_player });
   });
@@ -464,6 +467,7 @@ io.on('connection', (socket) => {
     // OTHER side wins.  (In the game's numbering: red conceding means GREEN_WON.)
     const winning = (seat === 1) ? GREEN_WON : RED_WON;
     state.winning_player = winning;
+    if (winning === GREEN_WON) state.green_wins += 1; else state.red_wins += 1;
     appendGameResult(state, winning);
     io.to(room.code).emit('win_declared',
       { winning_player: winning, conceded: true, conceding_seat: seat });
@@ -533,6 +537,8 @@ io.on('connection', (socket) => {
     next.actual_levels = prev.actual_levels;
     next.redturns      = prev.redturns;
     next.require_space = prev.require_space;
+    next.red_wins      = prev.red_wins;
+    next.green_wins    = prev.green_wins;
     // The server's own setting is authoritative; a page's copy may be out of date.
     const first = prev.saved_first_player;
     next.player             = first;
