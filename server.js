@@ -112,7 +112,7 @@ app.get('/statistics.csv', sendStats);   // old address still works
 // This mirrors the variables in the client that both players must agree on.
 
 const DEFAULT_LEVELS   = 9;
-const DEFAULT_REDTURNS = 2.5;   // average red placements per turn at the start of a game
+const DEFAULT_REDTURNS = 2.1875;   // average red placements per turn at the start of a game
 const MAX_LEVELS       = 20;
 const MAX_SITES        = 19 * MAX_LEVELS;
 const MAX_CYLINDERS    = 7 * 19 * MAX_LEVELS;
@@ -156,7 +156,7 @@ function makeDefaultState() {
 const rooms      = new Map();   // code -> room
 const socketRoom = new Map();   // socket.id -> room code
 let   waitingStranger = null;   // socket.id of the one player waiting for a stranger
-const GRACE_MS    = 120 * 60 * 1000;   // how long a dropped player's seat is held for them
+const GRACE_MS    = 12 * 60 * 60 * 1000;   // how long a dropped player's seat is held for them
 const graceTimers = new Map();   // old socket.id -> { timer, token, code }
 
 function makeRoom(isPrivate) {

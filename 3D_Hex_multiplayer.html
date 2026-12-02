@@ -363,8 +363,8 @@ function applyServerState(s) {
         socket && my_seat !== null && my_seat === player) {
       var turnMsg = (player === 1)
         ? 'It is now your turn, Red. Remaining red moves: ' + Math.ceil(red_moves).toFixed(0) +
-          ', Future red moves: ' + futureRedMoves(red_moves, 16, true)
-        : 'It is now your turn, Green. Future red moves: ' + futureRedMoves(red_moves, 16, false);
+          ''
+        : 'It is now your turn, Green.';
       notifyTurn(turnMsg);
     }
   }
@@ -741,7 +741,7 @@ function initSocket() {
     pending_confirmation = false;
     if (my_seat === null) { notifyInfo('A player has left the game.'); return; }
     if (d && d.reconnecting) {
-      notifyInfo('Your opponent\'s connection dropped. Their seat is held for 2 hours while they reconnect.');
+      notifyInfo('Your opponent\'s connection dropped. Their seat is held for 12 hours while they reconnect.');
       return;
     }
     notifyInfo(room_code
@@ -776,7 +776,7 @@ var nlevels = 20, waiting_for_confirmation = 0;
 var saved_first_player = 1;
 var actual_levels = 9;
 var winning_player = 0; red_wins = 0; green_wins = 0, random_sites = 0;
-var redturns = 2.5, trianglefac = 1, red_moves = Math.floor(redturns), d1, d2, first_add;
+var redturns = 2.1875, trianglefac = 1, red_moves = Math.floor(redturns), d1, d2, first_add;
 var jstart = 0, jend = 7;
 var ntheta = 17, nphi = 33;
 var ncyl_phi = 9;
@@ -1035,6 +1035,16 @@ function main() {
   canvas.width  = window.innerWidth;
   canvas.height = window.innerHeight - text_line_height;
   nf = document.getElementById('Parameters');
+  // Everything written to nf.innerHTML goes into nf_msg; nf_future holds the list of
+  // future red moves, which stays on the line however the message changes.
+  nf_msg = document.createElement('span');
+  nf_future = document.createElement('span');
+  nf.appendChild(nf_msg); nf.appendChild(nf_future);
+  Object.defineProperty(nf, 'innerHTML', {
+    configurable: true,
+    get: function() { return nf_msg.innerHTML; },
+    set: function(v) { nf_msg.innerHTML = v; }
+  });
   if (player == 1)
      nf.innerHTML = "First player is red 2D player";
   else
@@ -1905,6 +1915,7 @@ function requestRotation(axis, sign, isRepeat) {
 
 // Text report at the right end of the feedback line, for readers (such as software
 // agents) who cannot infer the position from the picture.
+var nf_msg = null, nf_future = null;
 var rep_moves = -1, rep_tl = -1, rep_tk = -1, rep_player = 1;
 var move_log = [];     // { n, who, level, k } for every confirmed move, oldest first
 var text_only = false;
@@ -1941,6 +1952,14 @@ function reportPosition() {
     rep_tl = t_active_level; rep_tk = t_active_k;
   }
   rep_player = player;
+
+  // keep the list of future red moves on the feedback line
+  if (nf_future) {
+    var txt = '';
+    if (!in_lobby && winning_player === 0)
+      txt = '   Future red moves: ' + futureRedMoves(red_moves, 16, player === 1);
+    if (nf_future.textContent !== txt) nf_future.textContent = txt;
+  }
 }
 setInterval(reportPosition, 250);   // also runs when the page is in a background tab
 
