@@ -345,7 +345,7 @@ function applyServerState(s) {
       } else if (redturns !== prev_redturns) {
         // Adjust red_moves to floor(redturns) if no moves made yet
         if (moves === 0) red_moves = Math.floor(redturns);
-        nf.innerHTML = 'Average red placements per turn is ' + redturns.toFixed(4);
+        nf.innerHTML = 'Average red placements per turn is ' + redturns.toFixed(5);
       } else if (player === 2) {
         nf.innerHTML = 'Green turn';
       } else {
@@ -780,7 +780,7 @@ var nlevels = 20, waiting_for_confirmation = 0;
 var saved_first_player = 1;
 var actual_levels = 9;
 var winning_player = 0; red_wins = 0; green_wins = 0, random_sites = 0;
-var redturns = 2.15625, trianglefac = 1, red_moves = Math.floor(redturns), d1, d2, first_add;
+var redturns = 2.1875, trianglefac = 1, red_moves = Math.floor(redturns), d1, d2, first_add;
 var jstart = 0, jend = 7;
 var ntheta = 17, nphi = 33;
 var ncyl_phi = 9;
@@ -2477,22 +2477,22 @@ function keydown(ev, gl, n, viewProjMatrix, u_MvpMatrix, u_NormalMatrix) {
     case 99: // numpad 3
     case 51: // '3'
       if (socket) {
-        socket.emit('setup', { redturns: redturns + .0625 });
+        socket.emit('setup', { redturns: redturns + .03125 });
       } else {
-        redturns += .0625;
+        redturns += .03125;
         red_moves = redturns;
-        nf.innerHTML = "Average red placements per turn is " + redturns.toFixed(4);
+        nf.innerHTML = "Average red placements per turn is " + redturns.toFixed(5);
         }
       break;
     case 100: // numpad 4
     case 52: // '4'
       if (redturns > 1) {
         if (socket) {
-          socket.emit('setup', { redturns: redturns - .0625 });
+          socket.emit('setup', { redturns: redturns - .03125 });
         } else {
-          redturns -= .0625;
+          redturns -= .03125;
           red_moves = redturns;
-          nf.innerHTML = "Average red placements per turn is " + redturns.toFixed(4);
+          nf.innerHTML = "Average red placements per turn is " + redturns.toFixed(5);
           }
         }
       break;

@@ -58,7 +58,7 @@ function csvDate() {
 function appendGameResult(state, winningPlayer) {
   const row = [
     state.saved_first_player,          // 1 = red moved first, 2 = green moved first
-    state.redturns.toFixed(4),
+    state.redturns.toFixed(5),
     state.random_sites,
     state.actual_levels,
     csvWinnerCode(winningPlayer),      // 1 = red won, 2 = green won
@@ -188,7 +188,7 @@ app.get('/statistics.csv', sendStats);   // old address still works
 // This mirrors the variables in the client that both players must agree on.
 
 const DEFAULT_LEVELS   = 9;
-const DEFAULT_REDTURNS = 2.15625;   // average red placements per turn at the start of a game
+const DEFAULT_REDTURNS = 2.1875;   // average red placements per turn at the start of a game
 const MAX_LEVELS       = 20;
 const MAX_SITES        = 19 * MAX_LEVELS;
 const MAX_CYLINDERS    = 7 * 19 * MAX_LEVELS;
