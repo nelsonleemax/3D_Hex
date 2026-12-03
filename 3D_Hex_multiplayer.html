@@ -1916,17 +1916,25 @@ function requestRotation(axis, sign, isRepeat) {
 // Text report at the right end of the feedback line, for readers (such as software
 // agents) who cannot infer the position from the picture.
 var nf_msg = null, nf_future = null;
+var rep_ui = '';
 var rep_moves = -1, rep_tl = -1, rep_tk = -1, rep_player = 1;
 var move_log = [];     // { n, who, level, k } for every confirmed move, oldest first
 var text_only = false;
 function showMoveList() {
   var el = document.getElementById('move_list');
   if (!el) return;
-  if (move_log.length === 0) { el.textContent = 'No moves yet.'; return; }
-  var lines = ['Moves (newest first):'];
+  var head;
+  if (winning_player > 0)
+    head = 'GAME OVER: ' + (winning_player === 1 ? 'Green' : 'Red') + ' wins';
+  else
+    head = 'TO MOVE: ' + (player === 1 ? 'Red' : 'Green') +
+           (my_seat === null ? '' : (my_seat === player ? ' (YOUR TURN)' : ' (opponent)')) +
+           (player === 1 ? ', red placements left: ' + Math.ceil(red_moves) : '');
+  if (move_log.length === 0) { el.textContent = head + '\nNo moves yet.'; return; }
+  var lines = [head, 'Moves (newest first):'];
   for (var i = move_log.length - 1; i >= 0 && lines.length <= 12; --i) {
     var m = move_log[i];
-    lines.push('#' + m.n + ' ' + (m.who === 1 ? 'Red  ' : 'Green') + ' level ' + m.level + ', k ' + m.k);
+    lines.push('#' + m.n + ' ' + (m.who === 1 ? 'Red  ' : 'Green') + ' level ' + m.level + ', k ' + m.k + '  (' + m.time + ')');
   }
   el.textContent = lines.join('\n');
 }
@@ -1940,7 +1948,8 @@ function reportPosition() {
     } else if (moves > rep_moves && rep_moves >= 0) {
       el.textContent = 'confirmed move level ' + move_active_level + ', k ' + move_active_k;
       // rep_player is whoever was to move before this state arrived, i.e. the mover.
-      move_log.push({ n: moves, who: rep_player, level: move_active_level, k: move_active_k });
+      move_log.push({ n: moves, who: rep_player, level: move_active_level, k: move_active_k,
+                      time: new Date().toTimeString().slice(0, 8) });
     } else if (moves < rep_moves) {
       el.textContent = 'tentative level ' + t_active_level + ', k ' + t_active_k;
       while (move_log.length > moves) move_log.pop();
@@ -1951,6 +1960,8 @@ function reportPosition() {
     el.textContent = 'tentative level ' + t_active_level + ', k ' + t_active_k;
     rep_tl = t_active_level; rep_tk = t_active_k;
   }
+  var ui = player + ':' + winning_player + ':' + Math.ceil(red_moves) + ':' + my_seat;
+  if (ui !== rep_ui) { rep_ui = ui; showMoveList(); }
   rep_player = player;
 
   // keep the list of future red moves on the feedback line

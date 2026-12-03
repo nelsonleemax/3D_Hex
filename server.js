@@ -101,9 +101,83 @@ function sendStats(req, res) {
 }
 // Quick health check: open /status to see how long the server has been up.  If the
 // uptime is much shorter than you expect, the server restarted and lost its games.
+// Read-only game status for programs that cannot watch the screen.
+//   /status                      server uptime and number of rooms
+//   /status?room=HEX-1234        the state of one game (JSON)
+//   ...&text=1                   the same, as plain text
+//   ...&since=17&wait=25         wait up to 25 s for something to change after version 17
+function futureRedMovesServer(state, n) {
+  const out = []; let r = state.red_moves;
+  if (state.player === 1) { do { r -= 1; } while (r > 0); r += state.redturns; }
+  for (let i = 0; i < n; ++i) {
+    let c = 0; do { r -= 1; ++c; } while (r > 0);
+    out.push(c); r += state.redturns;
+  }
+  return out;
+}
+function roomStatus(room) {
+  const st = room.state;
+  const red = [], green = [];
+  for (let i = 0; i < st.sphere_colors.length; ++i) {
+    const lk = [Math.floor(i / 19), i % 19];
+    if (st.sphere_colors[i] === 1) red.push(lk); else if (st.sphere_colors[i] === 2) green.push(lk);
+  }
+  const last = room.move_log.length ? room.move_log[room.move_log.length - 1] : null;
+  return {
+    room: room.code, version: room.version, time: new Date().toISOString(),
+    game_over: st.winning_player > 0,
+    winner: st.winning_player === GREEN_WON ? 'green' : st.winning_player === RED_WON ? 'red' : null,
+    to_move: st.player === 1 ? 'red' : 'green',
+    red_placements_left_this_turn: st.player === 1 ? Math.ceil(st.red_moves) : 0,
+    future_red_moves: futureRedMovesServer(st, 16),
+    moves_made: st.moves,
+    last_move: last,
+    moves: room.move_log,
+    red_stones: red, green_stones: green,
+    score: { red_wins: st.red_wins, green_wins: st.green_wins },
+    first_player: st.saved_first_player === 1 ? 'red' : 'green',
+    redturns: st.redturns, layers: st.actual_levels,
+    seats_filled: { red: !!room.seats[1], green: !!room.seats[2] }
+  };
+}
+function statusText(s) {
+  const L = [];
+  L.push('room ' + s.room + '  version ' + s.version + '  ' + s.time);
+  L.push(s.game_over ? 'GAME OVER: ' + s.winner + ' wins' : 'to move: ' + s.to_move +
+         (s.to_move === 'red' ? ', red placements left this turn: ' + s.red_placements_left_this_turn : ''));
+  L.push('moves made: ' + s.moves_made + '   score: red ' + s.score.red_wins + ', green ' + s.score.green_wins);
+  L.push('future red moves: ' + s.future_red_moves.join(' '));
+  L.push('last move: ' + (s.last_move ? '#' + s.last_move.n + ' ' + s.last_move.by + ' level ' + s.last_move.level + ', k ' + s.last_move.k + ' at ' + s.last_move.at : 'none'));
+  L.push('moves (oldest first): ' + s.moves.map(m => m.by[0].toUpperCase() + ' ' + m.level + ',' + m.k).join(' | '));
+  L.push('red stones (level,k): ' + s.red_stones.map(p => p.join(',')).join(' | '));
+  L.push('green stones (level,k): ' + s.green_stones.map(p => p.join(',')).join(' | '));
+  return L.join('\n') + '\n';
+}
 app.get('/status', (req, res) => {
-  res.json({ started: STARTED_AT.toISOString(), uptime_seconds: Math.round(process.uptime()),
-             rooms: rooms.size, connections: io.sockets.sockets.size });
+  const code = req.query.room ? String(req.query.room).toUpperCase() : null;
+  if (!code) {
+    res.json({ started: STARTED_AT.toISOString(), uptime_seconds: Math.round(process.uptime()),
+               rooms: rooms.size, connections: io.sockets.sockets.size });
+    return;
+  }
+  const send = () => {
+    const room = rooms.get(code);
+    if (!room) { res.status(404).type('text/plain').send('No such game: ' + code + '\n'); return; }
+    const s = roomStatus(room);
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.query.text) res.type('text/plain').send(statusText(s)); else res.json(s);
+  };
+  const since = req.query.since !== undefined ? parseInt(req.query.since, 10) : NaN;
+  const wait  = Math.min(55, Math.max(0, parseInt(req.query.wait, 10) || 0));
+  const room0 = rooms.get(code);
+  if (!room0 || isNaN(since) || wait === 0 || room0.version !== since) { send(); return; }
+  // long poll: answer as soon as the game changes, or after `wait` seconds
+  const t0 = Date.now();
+  const iv = setInterval(() => {
+    const r = rooms.get(code);
+    if (!r || r.version !== since || Date.now() - t0 >= wait * 1000) { clearInterval(iv); send(); }
+  }, 300);
+  req.on('close', () => clearInterval(iv));
 });
 app.get('/statistics_with_date.csv', sendStats);
 app.get('/statistics.csv', sendStats);   // old address still works
@@ -169,6 +243,8 @@ function makeRoom(isPrivate) {
     state: makeDefaultState(),
     seats: { 1: null, 2: null },
     spectators: new Set(),     // socket ids of people only watching
+    move_log: [],              // { n, by, level, k, at } for /status
+    version: 0,                // bumped on every change, for /status long-polling
     entered: {}
   };
   rooms.set(code, room);
@@ -194,6 +270,7 @@ function joinRoom(socket, room, seat) {
 }
 
 function broadcastState(room) {
+  room.version += 1;
   io.to(room.code).emit('state_update', room.state);
 }
 
@@ -411,6 +488,7 @@ io.on('connection', (socket) => {
     // Place the piece — bond colours are computed client-side from sphere_colors,
     // so we only need to keep sphere_colors and cylinder_colors in sync here.
     state.sphere_colors[i] = state.player;
+    room.move_log.push({ n: state.moves + 1, by: state.player === 1 ? 'red' : 'green', level, k, at: new Date().toISOString() });
 
     if (state.player === 1) {
       state.red_moves -= 1;
@@ -452,6 +530,7 @@ io.on('connection', (socket) => {
     if (state.winning_player > 0) return;  // already declared
     state.winning_player = winning_player;
     if (winning_player === GREEN_WON) state.green_wins += 1; else state.red_wins += 1;
+    room.version += 1;
     appendGameResult(state, winning_player);
     io.to(room.code).emit('win_declared', { winning_player });
   });
@@ -468,6 +547,7 @@ io.on('connection', (socket) => {
     const winning = (seat === 1) ? GREEN_WON : RED_WON;
     state.winning_player = winning;
     if (winning === GREEN_WON) state.green_wins += 1; else state.red_wins += 1;
+    room.version += 1;
     appendGameResult(state, winning);
     io.to(room.code).emit('win_declared',
       { winning_player: winning, conceded: true, conceding_seat: seat });
@@ -502,6 +582,7 @@ io.on('connection', (socket) => {
     const uk = (target_k    !== undefined) ? target_k    : state.move_active_k;
     if (!isInt(ul, 0, state.actual_levels - 1) || !isInt(uk, 0, 18)) return;
     state.sphere_colors[19 * ul + uk] = 0;
+    room.move_log.pop();
 
     // Determine who made this move: use undoing_seat from client if provided.
     // This avoids the bug where (3 - state.player) gives the wrong mover
@@ -545,6 +626,7 @@ io.on('connection', (socket) => {
     next.saved_first_player = first;
     next.red_moves          = Math.floor(next.redturns);
     room.state = next;
+    room.move_log = [];
     broadcastState(room);
   });
 
