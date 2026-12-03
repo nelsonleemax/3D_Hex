@@ -137,7 +137,9 @@ function roomStatus(room) {
     score: { red_wins: st.red_wins, green_wins: st.green_wins },
     first_player: st.saved_first_player === 1 ? 'red' : 'green',
     redturns: st.redturns, layers: st.actual_levels,
-    seats_filled: { red: !!room.seats[1], green: !!room.seats[2] }
+    seats_filled: { red: !!room.seats[1], green: !!room.seats[2] },
+    seats_waiting_for_player_to_return: { red: !!(room.seats[1] && graceTimers.has(room.seats[1])),
+                                          green: !!(room.seats[2] && graceTimers.has(room.seats[2])) }
   };
 }
 function statusText(s) {
@@ -420,7 +422,7 @@ io.on('connection', (socket) => {
     socket.emit('lobby_waiting', { kind: 'private', code: room.code });
   });
 
-  on('join_private', ({ code } = {}) => {
+  on('join_private', ({ code, seat: wantSeat } = {}) => {
     if (roomOf(socket)) return;
     const normalized = normalizeCode(code);
     const room = normalized ? rooms.get(normalized) : null;
@@ -433,7 +435,31 @@ io.on('connection', (socket) => {
     }
     const seat = !room.seats[1] ? 1 : (!room.seats[2] ? 2 : null);
     if (seat === null) {
-      // Both seats are taken: join as a spectator (can watch, cannot play or chat).
+      // Both seats are filled.  If a player's connection is gone and the seat is only
+      // being held for them (their browser tab may be lost), whoever joins with the
+      // code takes that seat over and carries on the game.  `wantSeat` (1 = red,
+      // 2 = green) picks which when both are held.
+      const held = [1, 2].filter(x => room.seats[x] && graceTimers.has(room.seats[x]));
+      const take = held.length === 0 ? null
+                 : (wantSeat === 1 || wantSeat === 2) ? (held.includes(wantSeat) ? wantSeat : null)
+                 : held[0];
+      if (take) {
+        const oldId = room.seats[take], g = graceTimers.get(oldId);
+        clearTimeout(g.timer); graceTimers.delete(oldId);
+        room.seats[take] = socket.id;
+        socketRoom.delete(oldId);
+        socketRoom.set(socket.id, room.code);
+        delete room.entered[oldId];
+        room.entered[socket.id] = true;
+        if (waitingStranger === socket.id) waitingStranger = null;
+        socket.join(room.code);
+        socket.emit('welcome', { seat: take, state: room.state, code: room.code });
+        socket.to(room.code).emit('opponent_joined');
+        emitPlayerList(room);
+        console.log(new Date().toISOString(), 'took over held seat', take, 'of', room.code, 'old', oldId, 'new', socket.id);
+        return;
+      }
+      // Otherwise join as a spectator (can watch, cannot play or chat).
       if (waitingStranger === socket.id) waitingStranger = null;
       room.spectators.add(socket.id);
       socketRoom.set(socket.id, room.code);

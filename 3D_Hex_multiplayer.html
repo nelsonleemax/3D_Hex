@@ -491,7 +491,11 @@ function lobbyJoinPrivate() {
   var code = lobbyEl('lobby_code').value.trim();
   if (!code) { lobbyMessage('Please type the code your opponent gave you.'); lobbyEl('lobby_code').focus(); return; }
   lobbyMessage('Looking for that game...');
-  if (socket) socket.emit('join_private', { code: code });
+  // An invitation or reconnect link may end with &seat=red or &seat=green (or 1 / 2): that
+  // takes over the named seat if its player has lost their connection.
+  var sp = (new URLSearchParams(location.search).get('seat') || '').toLowerCase();
+  var want = (sp === 'red' || sp === '1') ? 1 : (sp === 'green' || sp === '2') ? 2 : undefined;
+  if (socket) socket.emit('join_private', { code: code, seat: want });
 }
 function lobbyCodeKey(ev) {
   ev.stopPropagation();               // never let typing in the code box reach the game
