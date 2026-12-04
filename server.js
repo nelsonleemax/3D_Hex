@@ -15,6 +15,8 @@ const http    = require('http');
 const { Server } = require('socket.io');
 const path    = require('path');
 const fs      = require('fs');
+const Rules   = require('./hex_rules');
+const BotAI   = require('./hex_ai');
 
 // ── CSV statistics ────────────────────────────────────────────────────────────
 // Written to disk (persists within a Render session; lost on redeploy unless
@@ -274,6 +276,84 @@ function joinRoom(socket, room, seat) {
 function broadcastState(room) {
   room.version += 1;
   io.to(room.code).emit('state_update', room.state);
+  scheduleBot(room);
+}
+
+// ── Computer player ──────────────────────────────────────────────────────────
+// A bot room has room.bot = { seat, level, id }.  The bot occupies a seat with a fake
+// socket id, so the rest of the server treats it like any other player.  The server also
+// does what the browsers normally do for a human game in a bot room: it keeps the bond
+// colours (cylinder_colors) up to date and it detects the win.
+// Place one stone for `seat` (all checks already done) and advance the turn schedule.
+function applyMove(room, seat, level, k) {
+  const state = room.state, i = 19 * level + k;
+  state.move_active_level = level;
+  state.move_active_k     = k;
+  state.undo_calls        = 0;
+  state.sphere_colors[i] = state.player;
+  room.move_log.push({ n: state.moves + 1, by: state.player === 1 ? 'red' : 'green', level, k, at: new Date().toISOString() });
+  if (state.player === 1) {
+    state.red_moves -= 1;
+    if (state.red_moves <= 0) {
+      state.red_moves          += state.redturns;
+      state.red_moves_incremented = true;
+      state.player              = 2;
+    } else {
+      state.red_moves_incremented = false;
+    }
+  } else {
+    state.player              = 1;
+    state.red_moves_incremented = false;
+  }
+  state.moves += 1;
+  state.undo_seat = seat;
+}
+
+function isBotId(id) { return typeof id === 'string' && id.startsWith('BOT:'); }
+
+function declareWin(room, winning, extra) {
+  const state = room.state;
+  if (state.winning_player > 0) return;
+  state.winning_player = winning;
+  if (winning === GREEN_WON) state.green_wins += 1; else state.red_wins += 1;
+  room.version += 1;
+  appendGameResult(state, winning);
+  io.to(room.code).emit('win_declared', Object.assign({ winning_player: winning }, extra || {}));
+}
+
+function checkBotRoomWin(room) {
+  const state = room.state, L = state.actual_levels;
+  const colors = Int8Array.from(state.sphere_colors.slice(0, 19 * L));
+  state.cylinder_colors = Rules.bondColors(colors, L, state.cylinder_colors.length ? new Array(state.cylinder_colors.length) : null);
+  if (Rules.greenWon(colors, L)) return GREEN_WON;
+  if (Rules.redWon(colors, L)) return RED_WON;
+  return 0;
+}
+
+function scheduleBot(room) {
+  if (!room.bot || room.botTimer) return;
+  const state = room.state;
+  if (state.winning_player > 0 || state.player !== room.bot.seat) return;
+  const humanSeat = 3 - room.bot.seat;
+  if (!room.seats[humanSeat]) return;                     // nobody to play against
+  // The bot waits a few seconds before opening the game, so settings can still be changed.
+  const delay = state.moves === 0 ? 4000 : 500;
+  room.botTimer = setTimeout(() => {
+    room.botTimer = null;
+    if (!rooms.has(room.code) || !room.bot) return;
+    const st = room.state;
+    if (st.winning_player > 0 || st.player !== room.bot.seat) return;
+    let mv = null;
+    const t0 = Date.now();
+    try { mv = BotAI.chooseMove(st, room.bot.level); }
+    catch (e) { console.error('bot error in', room.code, e && e.stack || e); }
+    if (!mv) return;
+    console.log(room.code, 'bot level', room.bot.level, 'seat', room.bot.seat, 'moves', mv.level + '/' + mv.k, (Date.now() - t0) + ' ms');
+    applyMove(room, room.bot.seat, mv.level, mv.k);
+    const won = checkBotRoomWin(room);
+    broadcastState(room);
+    if (won) declareWin(room, won);
+  }, delay);
 }
 
 function emitPlayerList(room) {
@@ -311,6 +391,9 @@ function leaveRoom(socket) {
   const seat = seatOf(room, socket.id);
   if (seat) room.seats[seat] = null;
   delete room.entered[socket.id];
+  if (room.bot && !room.seats[3 - room.bot.seat]) {
+    clearTimeout(room.botTimer); room.seats[room.bot.seat] = null; room.bot = null;
+  }
   if (!room.seats[1] && !room.seats[2]) {
     for (const sid of room.spectators) {
       socketRoom.delete(sid);
@@ -406,6 +489,24 @@ io.on('connection', (socket) => {
       waitingStranger = socket.id;
       socket.emit('lobby_waiting', { kind: 'stranger' });
     }
+  });
+
+  // Play against the computer.  { level: 1-6, color: 'red' | 'green' | 'random' }
+  on('play_bot', (opts = {}) => {
+    if (roomOf(socket)) return;
+    if (waitingStranger === socket.id) waitingStranger = null;
+    const level = Math.max(1, Math.min(6, parseInt(opts.level, 10) || 3));
+    let human = opts.color === 'red' ? 1 : opts.color === 'green' ? 2 : (Math.random() < 0.5 ? 1 : 2);
+    const room = makeRoom(false);
+    const botSeat = 3 - human, botId = 'BOT:' + room.code;
+    room.bot = { seat: botSeat, level, id: botId };
+    room.state.vs_bot = { seat: botSeat, level, name: BotAI.LEVELS[level].name };
+    joinRoom(socket, room, human);
+    room.seats[botSeat] = botId;
+    room.entered[botId] = true;
+    enterGame(room);
+    console.log(room.code, 'game against the computer, level', level, 'human is', human === 1 ? 'red' : 'green');
+    scheduleBot(room);
   });
 
   on('create_private', () => {
@@ -506,33 +607,10 @@ io.on('connection', (socket) => {
     const i = 19 * level + k;
     if (state.sphere_colors[i] !== 0) { reject('Your move was not accepted: level ' + level + ', k ' + k + ' is already occupied.'); return; }
 
-    // Record for undo
-    state.move_active_level = level;
-    state.move_active_k     = k;
-    state.undo_calls        = 0;
-
-    // Place the piece — bond colours are computed client-side from sphere_colors,
-    // so we only need to keep sphere_colors and cylinder_colors in sync here.
-    state.sphere_colors[i] = state.player;
-    room.move_log.push({ n: state.moves + 1, by: state.player === 1 ? 'red' : 'green', level, k, at: new Date().toISOString() });
-
-    if (state.player === 1) {
-      state.red_moves -= 1;
-      if (state.red_moves <= 0) {
-        state.red_moves          += state.redturns;
-        state.red_moves_incremented = true;
-        state.player              = 2;
-      } else {
-        state.red_moves_incremented = false;
-      }
-    } else {
-      state.player              = 1;
-      state.red_moves_incremented = false;
-    }
-
-    state.moves += 1;
-    state.undo_seat = seat;
+    applyMove(room, seat, level, k);
+    const won = room.bot ? checkBotRoomWin(room) : 0;
     broadcastState(room);
+    if (won) declareWin(room, won);
   });
 
   // ── Cylinder colours delta ───────────────────────────────────────────────
@@ -542,6 +620,7 @@ io.on('connection', (socket) => {
     if (skipNextDelta) { skipNextDelta = false; return; }   // follows a rejected move
     const room = roomOf(socket); if (!room) return;
     if (seatOf(room, socket.id) === null) return;   // spectators may not change the board
+    if (room.bot) return;                           // the server keeps the bond colours itself
     if (!Array.isArray(cylinder_colors) || cylinder_colors.length > MAX_CYLINDERS) return;
     room.state.cylinder_colors = cylinder_colors;
     socket.to(room.code).emit('cylinder_delta', cylinder_colors);
@@ -553,12 +632,8 @@ io.on('connection', (socket) => {
     const state = room.state;
     if (seatOf(room, socket.id) === null) return;
     if (winning_player !== 1 && winning_player !== 2) return;
-    if (state.winning_player > 0) return;  // already declared
-    state.winning_player = winning_player;
-    if (winning_player === GREEN_WON) state.green_wins += 1; else state.red_wins += 1;
-    room.version += 1;
-    appendGameResult(state, winning_player);
-    io.to(room.code).emit('win_declared', { winning_player });
+    if (room.bot) return;                  // the server judges games against the computer
+    declareWin(room, winning_player);
   });
 
   // ── Concede ───────────────────────────────────────────────────────────────
@@ -588,6 +663,10 @@ io.on('connection', (socket) => {
     const state = room.state;
     const seat = seatOf(room, socket.id);
     if (seat === null) return;
+    if (room.bot) {   // no take-backs against the computer: put the sender's screen right
+      socket.emit('state_update', state);
+      return;
+    }
 
     // Allow undo if:
     //  - undo_calls is 0 (first undo in a sequence), OR
@@ -653,6 +732,7 @@ io.on('connection', (socket) => {
     next.red_moves          = Math.floor(next.redturns);
     room.state = next;
     room.move_log = [];
+    if (room.bot) { clearTimeout(room.botTimer); room.botTimer = null; next.vs_bot = prev.vs_bot; }
     broadcastState(room);
   });
 
@@ -715,6 +795,7 @@ io.on('connection', (socket) => {
           const t = room.seats[1];
           room.seats[1] = room.seats[2];
           room.seats[2] = t;
+          if (room.bot) { room.bot.seat = 3 - room.bot.seat; state.vs_bot.seat = room.bot.seat; }
         }
         io.to(room.code).emit('seat_change', { red_seat: seat });
         state.saved_first_player = 1;

@@ -26,6 +26,7 @@
       #lobby_box { width: 510px; max-width: 92%; padding: 24px 28px; border: 1px solid #555;
                    border-radius: 10px; background: #1b1e24; }
       #lobby h1 { margin: 0 0 16px 0; font-size: 26px; }
+      #lobby select { display: block; width: 100%; margin: 6px 0; padding: 8px; font-size: 16px; }
       #lobby button { display: block; width: 100%; margin: 10px 0; padding: 10px 14px;
                       font-family: monospace; font-size: 16px; background: #2d3340; color: #eee;
                       border: 1px solid #6a7285; border-radius: 6px; cursor: pointer; }
@@ -91,6 +92,23 @@
         <div id="lobby_main">
           <button id="lobby_stranger" onclick="lobbyFindMatch()">Play with a stranger</button>
           <button id="lobby_create" onclick="lobbyCreatePrivate()">Create a private game</button>
+          <div class="lobby_row">
+            <label for="lobby_level">Play against the computer &mdash; strength and your color:</label>
+            <select id="lobby_level" onkeydown="event.stopPropagation()">
+              <option value="1">1 Beginner (random moves)</option>
+              <option value="2">2 Easy</option>
+              <option value="3" selected>3 Casual</option>
+              <option value="4">4 Medium</option>
+              <option value="5">5 Strong</option>
+              <option value="6">6 Strongest (slowest)</option>
+            </select>
+            <select id="lobby_botcolor" onkeydown="event.stopPropagation()">
+              <option value="random">Random color</option>
+              <option value="red">I play red</option>
+              <option value="green">I play green</option>
+            </select>
+            <button id="lobby_bot" onclick="lobbyPlayBot()">Play the computer</button>
+          </div>
           <div class="lobby_row">
             <label for="lobby_code">Join a private game &mdash; enter the code you were given:</label>
             <input id="lobby_code" type="text" maxlength="12" placeholder="HEX-1234"
@@ -486,6 +504,11 @@ function lobbyHide() {
 }
 function lobbyFindMatch()     { lobbyMessage(''); if (socket) socket.emit('find_match'); }
 function lobbyCreatePrivate() { lobbyMessage(''); if (socket) socket.emit('create_private'); }
+function lobbyPlayBot() {
+  lobbyMessage('Starting a game against the computer...');
+  if (socket) socket.emit('play_bot', { level: parseInt(lobbyEl('lobby_level').value, 10),
+                                        color: lobbyEl('lobby_botcolor').value });
+}
 function lobbyCancel()        { if (socket) socket.emit('cancel_wait'); }
 function lobbyJoinPrivate() {
   var code = lobbyEl('lobby_code').value.trim();
