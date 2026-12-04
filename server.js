@@ -324,7 +324,8 @@ function declareWin(room, winning, extra) {
 function checkBotRoomWin(room) {
   const state = room.state, L = state.actual_levels;
   const colors = Int8Array.from(state.sphere_colors.slice(0, 19 * L));
-  state.cylinder_colors = Rules.bondColors(colors, L, state.cylinder_colors.length ? new Array(state.cylinder_colors.length) : null);
+  if (room.bot)   // in a game against the computer the server also keeps the bond colours
+    state.cylinder_colors = Rules.bondColors(colors, L, state.cylinder_colors.length ? new Array(state.cylinder_colors.length) : null);
   if (Rules.greenWon(colors, L)) return GREEN_WON;
   if (Rules.redWon(colors, L)) return RED_WON;
   return 0;
@@ -608,7 +609,7 @@ io.on('connection', (socket) => {
     if (state.sphere_colors[i] !== 0) { reject('Your move was not accepted: level ' + level + ', k ' + k + ' is already occupied.'); return; }
 
     applyMove(room, seat, level, k);
-    const won = room.bot ? checkBotRoomWin(room) : 0;
+    const won = checkBotRoomWin(room);   // the server judges every game, not the browsers
     broadcastState(room);
     if (won) declareWin(room, won);
   });
@@ -633,6 +634,18 @@ io.on('connection', (socket) => {
     if (seatOf(room, socket.id) === null) return;
     if (winning_player !== 1 && winning_player !== 2) return;
     if (room.bot) return;                  // the server judges games against the computer
+    // Never take a browser's word for it: check the claim against the server's own board.
+    // (A page that missed a reset, or is out of date after a reconnect, can claim a win
+    // that does not exist on the real board.)
+    const L = state.actual_levels;
+    const colors = Int8Array.from(state.sphere_colors.slice(0, 19 * L));
+    const real = Rules.greenWon(colors, L) ? GREEN_WON : (Rules.redWon(colors, L) ? RED_WON : 0);
+    if (real !== winning_player) {
+      console.log(new Date().toISOString(), 'IGNORED false win claim in', room.code, 'claimed', winning_player,
+                  'real', real, 'moves', state.moves, 'from seat', seatOf(room, socket.id));
+      socket.emit('state_update', state);     // put the claimant's screen right
+      return;
+    }
     declareWin(room, winning_player);
   });
 
@@ -719,6 +732,8 @@ io.on('connection', (socket) => {
     const room = roomOf(socket); if (!room) return;
     if (seatOf(room, socket.id) === null) return;
     const prev = room.state;
+    console.log(new Date().toISOString(), 'reset in', room.code, 'by seat', seatOf(room, socket.id),
+                'socket', socket.id, '(moves', prev.moves + ', winner', prev.winning_player + ')');
     const next = makeDefaultState();
     next.actual_levels = prev.actual_levels;
     next.redturns      = prev.redturns;

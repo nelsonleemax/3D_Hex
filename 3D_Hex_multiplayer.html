@@ -322,7 +322,9 @@ function applyServerState(s) {
 
   // Run win test on BOTH clients whenever a new move has just been recorded.
   // (In the tick loop this only ran on the moving player's client.)
-  if (moves > prev_moves && winning_player === 0) {
+  // (Disabled: the server now judges every game and sends 'win_declared'.  A page's own
+  // win test once produced a false "Red wins" after only two stones.)
+  if (false && moves > prev_moves && winning_player === 0) {
     make_win_test_bond_sites();
     var green_won = (player === 1) && depth_first_search(0);
     var red_won   = (player === 2 || !red_moves_incremented) && !depth_first_search(1);
