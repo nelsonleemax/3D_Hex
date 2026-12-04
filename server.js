@@ -337,8 +337,10 @@ function scheduleBot(room) {
   if (state.winning_player > 0 || state.player !== room.bot.seat) return;
   const humanSeat = 3 - room.bot.seat;
   if (!room.seats[humanSeat]) return;                     // nobody to play against
-  // The bot waits a few seconds before opening the game, so settings can still be changed.
-  const delay = state.moves === 0 ? 4000 : 500;
+  // Before the first move the bot waits until the human dismisses the "change settings"
+  // popup (the page then sends 'bot_start'), so there is time to adjust the settings.
+  if (state.moves === 0 && !room.botReady) return;
+  const delay = 500;
   room.botTimer = setTimeout(() => {
     room.botTimer = null;
     if (!rooms.has(room.code) || !room.bot) return;
@@ -501,12 +503,21 @@ io.on('connection', (socket) => {
     const room = makeRoom(false);
     const botSeat = 3 - human, botId = 'BOT:' + room.code;
     room.bot = { seat: botSeat, level, id: botId };
-    room.state.vs_bot = { seat: botSeat, level, name: BotAI.LEVELS[level].name };
+    room.state.vs_bot = { seat: botSeat, level, name: BotAI.LEVELS[level].name, code: room.code };
+    room.botReady = false;
     joinRoom(socket, room, human);
     room.seats[botSeat] = botId;
     room.entered[botId] = true;
     enterGame(room);
     console.log(room.code, 'game against the computer, level', level, 'human is', human === 1 ? 'red' : 'green');
+    scheduleBot(room);
+  });
+
+  // The human has dismissed the "change settings first" popup: the bot may now open.
+  on('bot_start', () => {
+    const room = roomOf(socket); if (!room || !room.bot) return;
+    if (seatOf(room, socket.id) === null) return;
+    room.botReady = true;
     scheduleBot(room);
   });
 
@@ -747,7 +758,7 @@ io.on('connection', (socket) => {
     next.red_moves          = Math.floor(next.redturns);
     room.state = next;
     room.move_log = [];
-    if (room.bot) { clearTimeout(room.botTimer); room.botTimer = null; next.vs_bot = prev.vs_bot; }
+    if (room.bot) { clearTimeout(room.botTimer); room.botTimer = null; room.botReady = false; next.vs_bot = prev.vs_bot; }
     broadcastState(room);
   });
 

@@ -220,6 +220,28 @@ function notifyTurn(msg) {
 // Called on 'welcome' and 'state_update'.  Updates all shared variables and
 // triggers a redraw.
 var force_turn_notice = false;   // set by 'welcome' so a (re)joining player is told whose turn it is
+// Yellow popup at the start of a game against the computer: change settings first, then
+// dismiss it (the computer waits for that before it makes its first move).
+function showBotStartPopup(vb) {
+  var old = document.getElementById('bot_start_popup'); if (old) old.remove();
+  var d = document.createElement('div');
+  d.id = 'bot_start_popup';
+  d.style.cssText = 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:50;' +
+    'background:#ffe94d;color:#000;border:2px solid #b8a000;border-radius:8px;padding:16px 22px;' +
+    'max-width:440px;font:16px Arial,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.5)';
+  d.innerHTML = '<p style="margin:0 0 10px"><b>Playing the computer (level ' + vb.level + ', ' + vb.name + ').</b><br>' +
+    'Make any setting changes you want now (number of layers, average moves per red turn, ...). ' +
+    'Then click the button below to begin the game.</p>' +
+    '<p style="margin:0 0 10px;font-size:13px">Room code ' + vb.code + ' &mdash; status page: /status?room=' + vb.code + '&amp;text=1</p>' +
+    '<button type="button" id="bot_start_ok" tabindex="-1" style="padding:8px 16px;font-size:16px">Begin the game</button>';
+  document.body.appendChild(d);
+  document.getElementById('bot_start_ok').onclick = function() {
+    d.remove();
+    if (socket) socket.emit('bot_start');
+    refocusCanvas();
+  };
+}
+
 function applyServerState(s) {
   var prev_moves          = moves;
   var prev_random_sites   = random_sites;
@@ -301,6 +323,10 @@ function applyServerState(s) {
     make_bond_sites();
     make_win_test_bond_sites();
   }
+
+  if (s.vs_bot && s.moves === 0 && my_seat !== null && (is_reset || force_turn))
+    showBotStartPopup(s.vs_bot);
+  if (s.vs_bot && s.moves > 0) { var bp = document.getElementById('bot_start_popup'); if (bp) bp.remove(); }
 
   // The number of layers changed (Page Up / Page Down, or joining a room whose
   // settings differ from this page's defaults): rebuild the board geometry.
