@@ -17,6 +17,8 @@ const path    = require('path');
 const fs      = require('fs');
 const Rules   = require('./hex_rules');
 const BotAI   = require('./hex_ai');
+let BotNative = null;
+try { BotNative = require('./hex_ai_native'); } catch (e) { console.log('native bot module not loaded:', e.message); }
 
 // ── CSV statistics ────────────────────────────────────────────────────────────
 // Written to disk (persists within a Render session; lost on redeploy unless
@@ -341,18 +343,25 @@ function scheduleBot(room) {
   // popup (the page then sends 'bot_start'), so there is time to adjust the settings.
   if (state.moves === 0 && !room.botReady) return;
   const delay = 500;
-  room.botTimer = setTimeout(() => {
+  room.botTimer = setTimeout(async () => {
     room.botTimer = null;
-    if (!rooms.has(room.code) || !room.bot) return;
+    if (!rooms.has(room.code) || !room.bot || room.botBusy) return;
     const st = room.state;
     if (st.winning_player > 0 || st.player !== room.bot.seat) return;
+    const seat = room.bot.seat, moves0 = st.moves, t0 = Date.now();
+    room.botBusy = true;
     let mv = null;
-    const t0 = Date.now();
-    try { mv = BotAI.chooseMove(st, room.bot.level); }
-    catch (e) { console.error('bot error in', room.code, e && e.stack || e); }
-    if (!mv) return;
-    console.log(room.code, 'bot level', room.bot.level, 'seat', room.bot.seat, 'moves', mv.level + '/' + mv.k, (Date.now() - t0) + ' ms');
-    applyMove(room, room.bot.seat, mv.level, mv.k);
+    try {
+      // the fast native engine runs in its own process; the JavaScript bot is the fallback
+      mv = BotNative ? await BotNative.chooseMoveAsync(st, room.bot.level) : BotAI.chooseMove(st, room.bot.level);
+    } catch (e) { console.error('bot error in', room.code, e && e.stack || e); }
+    room.botBusy = false;
+    // the game may have been reset, left or changed while the bot was thinking
+    if (!mv || !rooms.has(room.code) || !room.bot || room.state !== st || st.moves !== moves0 ||
+        st.winning_player > 0 || st.player !== seat) return;
+    console.log(room.code, 'bot level', room.bot.level, 'seat', seat, 'moves', mv.level + '/' + mv.k, (Date.now() - t0) + ' ms',
+                BotNative && BotNative.isNative() ? '(native)' : '(js)');
+    applyMove(room, seat, mv.level, mv.k);
     const won = checkBotRoomWin(room);
     broadcastState(room);
     if (won) declareWin(room, won);
