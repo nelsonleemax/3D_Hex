@@ -357,17 +357,17 @@ function applyServerState(s) {
     if (green_won) {
       ++green_wins;
       nf.innerHTML = "Green 1D player wins. Red wins " + red_wins + ", green wins " + green_wins +
-                     ". Press Enter key to start over with current settings.";
-      alert('Green 1D player wins. Press Enter key to start over with current settings.');
+                     ". Press Tab key to start over with current settings.";
+      alert('Green 1D player wins. Press Tab key to start over with current settings.');
       mouse_down = 0; dragging = false;  // alert consumed the mouseup event
       refocusCanvas();
-      winning_player = 1;  // local flag so Enter key works
+      winning_player = 1;  // local flag so Tab key works
       if (socket) socket.emit('win', { winning_player: 1 });
     } else if (red_won) {
       ++red_wins;
       nf.innerHTML = "Red 2D player wins. Red wins " + red_wins + ", green wins " + green_wins +
-                     ". Press Enter key to start over with current settings.";
-      alert('Red 2D player wins. Press Enter key to start over with current settings.');
+                     ". Press Tab key to start over with current settings.";
+      alert('Red 2D player wins. Press Tab key to start over with current settings.');
       mouse_down = 0; dragging = false;  // alert consumed the mouseup event
       refocusCanvas();
       winning_player = 2;
@@ -634,9 +634,9 @@ function initSocket() {
         ++green_wins;
         nf.innerHTML = prefix + "Green 1D player wins. Red wins " + red_wins +
                        ", green wins " + green_wins +
-                       ". Press Enter key to start over with current settings.";
+                       ". Press Tab key to start over with current settings.";
         if (my_seat !== null) {
-          alert(prefix + 'Green 1D player wins. Press Enter key to start over with current settings.');
+          alert(prefix + 'Green 1D player wins. Press Tab key to start over with current settings.');
           mouse_down = 0; dragging = false;
           refocusCanvas();
         }
@@ -644,9 +644,9 @@ function initSocket() {
         ++red_wins;
         nf.innerHTML = prefix + "Red 2D player wins. Red wins " + red_wins +
                        ", green wins " + green_wins +
-                       ". Press Enter key to start over with current settings.";
+                       ". Press Tab key to start over with current settings.";
         if (my_seat !== null) {
-          alert(prefix + 'Red 2D player wins. Press Enter key to start over with current settings.');
+          alert(prefix + 'Red 2D player wins. Press Tab key to start over with current settings.');
           mouse_down = 0; dragging = false;
           refocusCanvas();
         }
@@ -1334,16 +1334,16 @@ function main() {
          make_win_test_bond_sites();
          if (player == 1 && depth_first_search(0)) { // previous move was by green player 2
             ++green_wins;
-            nf.innerHTML = "Green 1D player wins. Red wins "+ red_wins+", green wins "+green_wins+". Press Enter key to start over with current settings.";
-            alert('Green 1D player wins. Press Enter key to start over with current settings.');
+            nf.innerHTML = "Green 1D player wins. Red wins "+ red_wins+", green wins "+green_wins+". Press Tab key to start over with current settings.";
+            alert('Green 1D player wins. Press Tab key to start over with current settings.');
       mouse_down = 0; dragging = false;  // alert consumed the mouseup event
       refocusCanvas();
             winning_player = 1;
             }
          if ((player == 2 || !red_moves_incremented) && !depth_first_search(1)) { // previous move was by red player 1
             ++red_wins;
-            nf.innerHTML = "Red 2D player wins. Red wins "+red_wins+", green wins "+green_wins+". Press Enter key to start over with current settings.";
-            alert("Red 2D player wins. Press Enter key to start over with current settings.");
+            nf.innerHTML = "Red 2D player wins. Red wins "+red_wins+", green wins "+green_wins+". Press Tab key to start over with current settings.";
+            alert("Red 2D player wins. Press Tab key to start over with current settings.");
       mouse_down = 0; dragging = false;  // alert consumed the mouseup event
       refocusCanvas();
             winning_player = 2;
@@ -2284,25 +2284,9 @@ function keydown(ev, gl, n, viewProjMatrix, u_MvpMatrix, u_NormalMatrix) {
     case 76: // 'l' toggle display of white bonds
        suppress_white_bonds = 1 - suppress_white_bonds;
        break;
-    case 13: // enter key
+    case 13: // enter key (after a win it does nothing: a game is started over with Tab)
       if (winning_player > 0) {
-          mouse_down = 0; dragging = false;
-          waiting_for_confirmation = 0;
-          if (socket) {
-            socket.emit('reset', { saved_first_player: saved_first_player });
-          } else {
-            for (i = 0; i < nsites; ++i)
-               sphere_colors[i] = 0;
-            for (i = 0; i < actual_n_cylinders; ++i)
-               cylinder_colors[i] = 0;
-            player = saved_first_player;
-            red_moves = redturns;
-            active_level = Math.floor(actual_levels/2);
-            active_k = 0;
-            t_active_level = Math.floor(actual_levels/2);
-            t_active_k = 0;
-            winning_player = 0;
-            }
+         nf.innerHTML = "Press Tab to start a new game.";
          }
       else if (waiting_for_confirmation) {
         switch (waiting_for_confirmation) {
@@ -2360,6 +2344,26 @@ function keydown(ev, gl, n, viewProjMatrix, u_MvpMatrix, u_NormalMatrix) {
       break;
     case 9: // tab key: start game over before it is finished
        ev.preventDefault(); // stop Chrome intercepting Tab to show tab list
+       if (winning_player > 0) {   // game is over: Tab starts a new one, no confirmation
+          mouse_down = 0; dragging = false;
+          waiting_for_confirmation = 0;
+          if (socket) {
+            socket.emit('reset', { saved_first_player: saved_first_player });
+          } else {
+            for (i = 0; i < nsites; ++i)
+               sphere_colors[i] = 0;
+            for (i = 0; i < actual_n_cylinders; ++i)
+               cylinder_colors[i] = 0;
+            player = saved_first_player;
+            red_moves = redturns;
+            active_level = Math.floor(actual_levels/2);
+            active_k = 0;
+            t_active_level = Math.floor(actual_levels/2);
+            t_active_k = 0;
+            winning_player = 0;
+            }
+         break;
+         }
        nf.innerHTML = "to start game over type Enter; otherwise continue the game";
        waiting_for_confirmation = 3;
        alert("to start game over before it is finished type Enter; otherwise continue the game");
